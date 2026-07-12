@@ -129,7 +129,11 @@ contract AgreementTemplateTest is Test {
     function test_UpdateStatus() public {
         uint256 agreementId = _createActiveAgreement();
         
+        // Both parties must confirm for completion
         vm.prank(buyer);
+        agreement.updateStatus(agreementId, ITemplate.DealState.Completed);
+        
+        vm.prank(supplier);
         agreement.updateStatus(agreementId, ITemplate.DealState.Completed);
         
         AgreementTemplate.Agreement memory ag = agreement.getAgreement(agreementId);
@@ -189,7 +193,11 @@ contract AgreementTemplateTest is Test {
         vm.prank(buyer);
         agreement.raiseDispute(agreementId, "Product not delivered");
         
+        // Both parties must confirm for dispute resolution
         vm.prank(buyer);
+        agreement.resolveDispute(agreementId, ITemplate.DisputeResolution.BuyerWins);
+        
+        vm.prank(supplier);
         agreement.resolveDispute(agreementId, ITemplate.DisputeResolution.BuyerWins);
         
         AgreementTemplate.Agreement memory ag = agreement.getAgreement(agreementId);
@@ -212,6 +220,58 @@ contract AgreementTemplateTest is Test {
         assertEq(agreement.getAgreementCount(), 0);
         _createTwoPartyAgreement();
         assertEq(agreement.getAgreementCount(), 1);
+    }
+    
+    function test_RevertOnSinglePartyCannotComplete() public {
+        uint256 agreementId = _createActiveAgreement();
+        
+        // First party confirms
+        vm.prank(buyer);
+        agreement.updateStatus(agreementId, ITemplate.DealState.Completed);
+        
+        // State should still be Active since not all parties confirmed
+        AgreementTemplate.Agreement memory ag = agreement.getAgreement(agreementId);
+        assertEq(uint8(ag.state), uint8(ITemplate.DealState.Active));
+        
+        // Second party confirms - now should complete
+        vm.prank(supplier);
+        agreement.updateStatus(agreementId, ITemplate.DealState.Completed);
+        
+        ag = agreement.getAgreement(agreementId);
+        assertEq(uint8(ag.state), uint8(ITemplate.DealState.Completed));
+    }
+    
+    function test_RevertOnDifferentProposedResolutions() public {
+        uint256 agreementId = _createActiveAgreement();
+        
+        vm.prank(buyer);
+        agreement.raiseDispute(agreementId, "Product not delivered");
+        
+        // Buyer proposes BuyerWins
+        vm.prank(buyer);
+        agreement.resolveDispute(agreementId, ITemplate.DisputeResolution.BuyerWins);
+        
+        // Supplier proposes SellerWins - should revert
+        vm.prank(supplier);
+        vm.expectRevert("AgreementTemplate: resolution does not match");
+        agreement.resolveDispute(agreementId, ITemplate.DisputeResolution.SellerWins);
+    }
+    
+    function test_MutualConfirmationDisputeResolution() public {
+        uint256 agreementId = _createActiveAgreement();
+        
+        vm.prank(buyer);
+        agreement.raiseDispute(agreementId, "Product not delivered");
+        
+        // Both propose BuyerWins
+        vm.prank(buyer);
+        agreement.resolveDispute(agreementId, ITemplate.DisputeResolution.BuyerWins);
+        
+        vm.prank(supplier);
+        agreement.resolveDispute(agreementId, ITemplate.DisputeResolution.BuyerWins);
+        
+        AgreementTemplate.Agreement memory ag = agreement.getAgreement(agreementId);
+        assertEq(uint8(ag.state), uint8(ITemplate.DealState.Resolved));
     }
     
     function _createTwoPartyAgreement() internal returns (uint256) {

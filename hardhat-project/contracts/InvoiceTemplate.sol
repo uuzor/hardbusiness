@@ -200,6 +200,12 @@ contract InvoiceTemplate is ITemplate, BaseTemplate {
         _invoices[invoiceId].state = InvoiceState.Settled;
         _invoices[invoiceId].updatedAt = block.timestamp;
 
+        // Update reputation for payer on successful settlement
+        IReputation(REPUTATION).recordSuccessfulSettlement(
+            _invoices[invoiceId].payer,
+            amount
+        );
+
         emit InvoiceSettled(invoiceId);
         
         _settling[invoiceId] = false;

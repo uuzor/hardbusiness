@@ -49,6 +49,9 @@ contract TemplateRegistry {
     /// @notice Reputation contract reference
     IReputation public immutable REPUTATION;
 
+    /// @notice Protocol owner - can register/authorize templates
+    address public owner;
+
     /// @notice Emitted when a new template is registered
     event TemplateRegistered(address indexed template, string name);
 
@@ -69,18 +72,35 @@ contract TemplateRegistry {
     /// @notice Emitted when deal state is updated
     event DealStateUpdated(uint256 indexed dealId, ITemplate.DealState oldState, ITemplate.DealState newState);
 
+    /// @notice Emitted when owner transfers ownership
+    event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
+
     /// @notice Constructor
     /// @param reputation Address of the Reputation contract
     constructor(address reputation) {
-        // Note: In production, reputation should always be valid
-        // The require is omitted here for testing convenience
+        owner = msg.sender;
         REPUTATION = IReputation(reputation);
     }
 
-    /// @notice Register a new template
+    /// @notice Modifier to restrict to owner only
+    modifier onlyOwner() {
+        require(msg.sender == owner, "TemplateRegistry: caller is not owner");
+        _;
+    }
+
+    /// @notice Transfer ownership
+    /// @param newOwner Address of the new owner
+    function transferOwnership(address newOwner) external onlyOwner {
+        require(newOwner != address(0), "TemplateRegistry: new owner is zero address");
+        address previousOwner = owner;
+        owner = newOwner;
+        emit OwnershipTransferred(previousOwner, newOwner);
+    }
+
+    /// @notice Register a new template (owner only)
     /// @param templateAddress Address of the template contract
     /// @param name Human-readable name of the template
-    function registerTemplate(address templateAddress, string calldata name) external {
+    function registerTemplate(address templateAddress, string calldata name) external onlyOwner {
         require(templateAddress != address(0), "TemplateRegistry: template is zero address");
         require(bytes(_templates[templateAddress].name).length == 0, 
             "TemplateRegistry: template already registered");
@@ -98,10 +118,10 @@ contract TemplateRegistry {
         emit TemplateRegistered(templateAddress, name);
     }
 
-    /// @notice Authorize a registered template
+    /// @notice Authorize a registered template (owner only)
     /// @dev Also authorizes the template in the Reputation contract
     /// @param templateAddress Address of the template contract
-    function authorizeTemplate(address templateAddress) external {
+    function authorizeTemplate(address templateAddress) external onlyOwner {
         require(bytes(_templates[templateAddress].name).length > 0, 
             "TemplateRegistry: template not registered");
         require(!_templates[templateAddress].authorized, 
@@ -117,10 +137,10 @@ contract TemplateRegistry {
         emit TemplateAuthorized(templateAddress);
     }
 
-    /// @notice Revoke template authorization
+    /// @notice Revoke template authorization (owner only)
     /// @dev Also revokes authorization in the Reputation contract
     /// @param templateAddress Address of the template contract
-    function revokeTemplateAuthorization(address templateAddress) external {
+    function revokeTemplateAuthorization(address templateAddress) external onlyOwner {
         require(_templates[templateAddress].authorized, 
             "TemplateRegistry: template not authorized");
 

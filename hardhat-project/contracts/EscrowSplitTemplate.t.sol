@@ -226,11 +226,22 @@ contract EscrowSplitTemplateTest is Test {
         uint256 escrowId = _createEscrowWithMilestones();
         _fundEscrow(escrowId);
         
-        vm.prank(other);
+        // Only recipients can approve milestones
+        vm.prank(recipient1);
         escrow.approveMilestone(escrowId, 0);
         
         EscrowSplitTemplate.Milestone[] memory milestones = escrow.getMilestones(escrowId);
         assertTrue(milestones[0].approved);
+    }
+    
+    function test_RevertOnApproveMilestoneNotRecipient() public {
+        uint256 escrowId = _createEscrowWithMilestones();
+        _fundEscrow(escrowId);
+        
+        // Non-recipient cannot approve milestones
+        vm.prank(other);
+        vm.expectRevert("EscrowSplitTemplate: caller is not a recipient");
+        escrow.approveMilestone(escrowId, 0);
     }
     
     function test_RaiseDispute() public {

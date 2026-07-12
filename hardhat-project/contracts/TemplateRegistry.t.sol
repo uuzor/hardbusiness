@@ -169,6 +169,42 @@ contract TemplateRegistryTest is Test {
         
         assertEq(registry.getDealCount(), 1);
     }
+    
+    function test_RevertOnNonOwnerRegisterTemplate() public {
+        vm.prank(user);
+        vm.expectRevert("TemplateRegistry: caller is not owner");
+        registry.registerTemplate(template1, "Template 1");
+    }
+    
+    function test_RevertOnNonOwnerAuthorizeTemplate() public {
+        registry.registerTemplate(template1, "Template 1");
+        
+        vm.prank(user);
+        vm.expectRevert("TemplateRegistry: caller is not owner");
+        registry.authorizeTemplate(template1);
+    }
+    
+    function test_RevertOnNonOwnerRevokeTemplate() public {
+        registry.registerTemplate(template1, "Template 1");
+        registry.authorizeTemplate(template1);
+        
+        vm.prank(user);
+        vm.expectRevert("TemplateRegistry: caller is not owner");
+        registry.revokeTemplateAuthorization(template1);
+    }
+    
+    function test_Owner() public {
+        assertEq(registry.owner(), address(this));
+    }
+    
+    function test_TransferOwnership() public {
+        vm.prank(user);
+        vm.expectRevert("TemplateRegistry: caller is not owner");
+        registry.transferOwnership(user);
+        
+        registry.transferOwnership(user);
+        assertEq(registry.owner(), user);
+    }
 }
 
 // Import ITemplate for DealState enum

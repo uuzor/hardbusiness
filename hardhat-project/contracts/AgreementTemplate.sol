@@ -40,6 +40,12 @@ contract AgreementTemplate is ITemplate, BaseTemplate {
     /// @notice Mapping from agreement ID to dispute info
     mapping(uint256 => DisputeInfo) private _disputes;
 
+    /// @notice Mapping from agreement ID + party address to confirmation status
+    mapping(uint256 => mapping(address => bool)) private _completionsConfirmed;
+
+    /// @notice Mapping from agreement ID to proposed resolution
+    mapping(uint256 => DisputeResolution) private _proposedResolution;
+
     /// @notice Dispute information
     struct DisputeInfo {
         address raisedBy;
@@ -203,6 +209,44 @@ contract AgreementTemplate is ITemplate, BaseTemplate {
         // Validate state transitions
         _validateStateTransition(oldState, newState);
         
+        // Mutual confirmation for completion: all parties must confirm
+        if (newState == DealState.Completed) {
+            // Check if already confirmed by this party
+            require(!_completionsConfirmed[agreementId][msg.sender], 
+                "AgreementTemplate: already confirmed");
+            
+            _completionsConfirmed[agreementId][msg.sender] = true;
+            
+            // Check if ALL parties have confirmed
+            Party[] storage parties = _agreementParties[agreementId];
+            bool allConfirmed = true;
+            for (uint256 i = 0; i < parties.length; i++) {
+                if (!_completionsConfirmed[agreementId][parties[i].partyAddress]) {
+                    allConfirmed = false;
+                    break;
+                }
+            }
+            
+            // Only apply state change if all confirmed
+            if (allConfirmed) {
+                _agreements[agreementId].state = DealState.Completed;
+                _agreements[agreementId].updatedAt = block.timestamp;
+                
+                // Clear confirmations
+                for (uint256 i = 0; i < parties.length; i++) {
+                    _completionsConfirmed[agreementId][parties[i].partyAddress] = false;
+                }
+                
+                emit AgreementStatusUpdated(agreementId, uint8(oldState), uint8(DealState.Completed));
+                TemplateRegistry(REGISTRY).updateDealState(agreementId, DealState.Completed);
+                _updateReputationOnCompletion(agreementId);
+            } else {
+                // Not all confirmed yet - emit partial confirmation event
+                emit AgreementStatusUpdated(agreementId, uint8(oldState), uint8(oldState));
+            }
+            return;
+        }
+        
         _agreements[agreementId].state = newState;
         _agreements[agreementId].updatedAt = block.timestamp;
 
@@ -210,11 +254,6 @@ contract AgreementTemplate is ITemplate, BaseTemplate {
 
         // Update registry
         TemplateRegistry(REGISTRY).updateDealState(agreementId, newState);
-
-        // Update reputation on completion
-        if (newState == DealState.Completed) {
-            _updateReputationOnCompletion(agreementId);
-        }
     }
 
     /// @notice Raise a dispute
@@ -239,6 +278,9 @@ contract AgreementTemplate is ITemplate, BaseTemplate {
             resolution: DisputeResolution.Pending,
             reason: reason
         });
+        
+        // Clear any pending resolution proposals
+        _proposedResolution[agreementId] = DisputeResolution.Pending;
 
         emit DisputeRaised(agreementId, msg.sender, reason);
 
@@ -260,23 +302,55 @@ contract AgreementTemplate is ITemplate, BaseTemplate {
         // Access control: only parties can resolve disputes
         require(_isPartyInAgreement(agreementId, msg.sender), 
             "AgreementTemplate: not authorized to resolve dispute");
-
-        _disputes[agreementId].resolution = resolution;
-
-        if (resolution == DisputeResolution.Cancelled) {
-            _agreements[agreementId].state = DealState.Cancelled;
+        
+        Party[] storage parties = _agreementParties[agreementId];
+        
+        // First party to call sets the proposed resolution
+        if (_proposedResolution[agreementId] == DisputeResolution.Pending) {
+            _proposedResolution[agreementId] = resolution;
         } else {
-            _agreements[agreementId].state = DealState.Resolved;
+            // Subsequent parties must agree on the same resolution
+            require(_proposedResolution[agreementId] == resolution, 
+                "AgreementTemplate: resolution does not match");
         }
-        _agreements[agreementId].updatedAt = block.timestamp;
+        
+        // Mark this party as confirmed
+        _completionsConfirmed[agreementId][msg.sender] = true;
+        
+        // Check if ALL parties have confirmed
+        bool allConfirmed = true;
+        for (uint256 i = 0; i < parties.length; i++) {
+            if (!_completionsConfirmed[agreementId][parties[i].partyAddress]) {
+                allConfirmed = false;
+                break;
+            }
+        }
+        
+        // Only apply resolution if all confirmed
+        if (allConfirmed) {
+            _disputes[agreementId].resolution = _proposedResolution[agreementId];
 
-        emit DisputeResolved(agreementId, uint8(resolution));
+            if (_proposedResolution[agreementId] == DisputeResolution.Cancelled) {
+                _agreements[agreementId].state = DealState.Cancelled;
+            } else {
+                _agreements[agreementId].state = DealState.Resolved;
+            }
+            _agreements[agreementId].updatedAt = block.timestamp;
 
-        // Update registry
-        TemplateRegistry(REGISTRY).updateDealState(agreementId, _agreements[agreementId].state);
+            emit DisputeResolved(agreementId, uint8(_proposedResolution[agreementId]));
 
-        // Update reputation
-        _updateReputationOnDispute(agreementId, resolution);
+            // Update registry
+            TemplateRegistry(REGISTRY).updateDealState(agreementId, _agreements[agreementId].state);
+
+            // Update reputation
+            _updateReputationOnDispute(agreementId, _proposedResolution[agreementId]);
+            
+            // Clear confirmations and proposed resolution
+            for (uint256 i = 0; i < parties.length; i++) {
+                _completionsConfirmed[agreementId][parties[i].partyAddress] = false;
+            }
+            _proposedResolution[agreementId] = DisputeResolution.Pending;
+        }
     }
 
     /// @notice Get agreement data

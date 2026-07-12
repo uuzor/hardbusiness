@@ -281,8 +281,11 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
             "EscrowSplitTemplate: invalid milestone index");
         require(!_escrowMilestones[escrowId][milestoneIndex].approved,
             "EscrowSplitTemplate: milestone already approved");
+        
+        // Access control: only recipients can approve milestones
+        require(_isRecipient(escrowId, msg.sender),
+            "EscrowSplitTemplate: caller is not a recipient");
 
-        // Any party can approve
         _escrowMilestones[escrowId][milestoneIndex].approved = true;
 
         emit MilestoneApproved(escrowId, milestoneIndex);
