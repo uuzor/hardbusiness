@@ -2,7 +2,7 @@ import { ethers } from "ethers";
 import * as fs from "fs";
 import "dotenv/config";
 
-const USDC_ADDRESS = process.env.USDC_ADDRESS || "0x0000000000000000000000000000000000000000";
+const USDC_ADDRESS = process.env.USDC_ADDRESS || "0x6D96174822f07b0B65Fd36fc94dD9C40F2F9e39d"; // Placeholder for testing
 const TREASURY_ADDRESS = process.env.TREASURY_ADDRESS || "";
 const PRIVATE_KEY = process.env.DEPLOYER_PRIVATE_KEY || "";
 
@@ -35,160 +35,155 @@ async function main() {
   console.log(`Deploying with account: ${wallet.address}`);
   console.log(`Balance: ${ethers.formatEther(balance)} ETH\n`);
 
+  // Get a fresh nonce - ensure no pending transactions
+  let nonce = await provider.getTransactionCount(wallet.address, "pending");
+  console.log(`Starting with nonce: ${nonce}\n`);
+
+  // Helper to deploy with manual nonce
+  const deployContract = async (name: string, artifact: any, args: any[] = [], options: any = {}) => {
+    console.log(`   Deploying ${name}...`);
+    const factory = new ethers.ContractFactory(artifact.abi, artifact.bytecode, wallet);
+    const contract = await factory.deploy(...args, { ...options, nonce: nonce++ });
+    await contract.waitForDeployment();
+    const address = await contract.getAddress();
+    console.log(`   ${name} deployed to: ${address}`);
+    return contract;
+  };
+
+  // Helper to send transaction with manual nonce
+  const sendTx = async (contract: any, method: string, args: any[], description: string) => {
+    console.log(`   ${description}...`);
+    const tx = await contract[method](...args, { nonce: nonce++ });
+    const receipt = await tx.wait();
+    console.log(`   ${description} confirmed`);
+    return receipt;
+  };
+
+  // Define constants first
+  const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+  // Deploy Identity first (needed by VerificationRegistry and Reputation)
+  // Identity constructor: (owner, registry) - registry can be set later
+  console.log("1. Deploying Identity...");
+  const idArtifact = loadArtifact("Identity");
+  const identity = await deployContract("Identity", idArtifact, [wallet.address, ZERO_ADDRESS]);
+  const identityAddress = await identity.getAddress();
+
   // Deploy VerificationRegistry
-  console.log("1. Deploying VerificationRegistry...");
+  console.log("2. Deploying VerificationRegistry...");
   const vrArtifact = loadArtifact("VerificationRegistry");
-  const VerificationRegistry = new ethers.ContractFactory(vrArtifact.abi, vrArtifact.bytecode, wallet);
-  const verification = await VerificationRegistry.deploy({ gasLimit: 5000000 });
-  await verification.waitForDeployment();
+  const verification = await deployContract("VerificationRegistry", vrArtifact, [identityAddress]);
   const verificationAddress = await verification.getAddress();
-  console.log(`   VerificationRegistry deployed to: ${verificationAddress}`);
 
   // Deploy FeeController
-  console.log("2. Deploying FeeController...");
+  console.log("3. Deploying FeeController...");
   const fcArtifact = loadArtifact("FeeController");
-  const FeeController = new ethers.ContractFactory(fcArtifact.abi, fcArtifact.bytecode, wallet);
-  const feeController = await FeeController.deploy(TREASURY_ADDRESS || wallet.address, { gasLimit: 5000000 });
-  await feeController.waitForDeployment();
+  const feeController = await deployContract("FeeController", fcArtifact, [TREASURY_ADDRESS || wallet.address]);
   const feeControllerAddress = await feeController.getAddress();
-  console.log(`   FeeController deployed to: ${feeControllerAddress}`);
 
   // Deploy ArbitrationTemplate
-  console.log("3. Deploying ArbitrationTemplate...");
+  console.log("4. Deploying ArbitrationTemplate...");
   const arbArtifact = loadArtifact("ArbitrationTemplate");
-  const ArbitrationTemplate = new ethers.ContractFactory(arbArtifact.abi, arbArtifact.bytecode, wallet);
-  const arbitration = await ArbitrationTemplate.deploy({ gasLimit: 5000000 });
-  await arbitration.waitForDeployment();
+  const arbitration = await deployContract("ArbitrationTemplate", arbArtifact);
   const arbitrationAddress = await arbitration.getAddress();
-  console.log(`   ArbitrationTemplate deployed to: ${arbitrationAddress}`);
 
-  // Deploy Identity
-  console.log("4. Deploying Identity...");
-  const idArtifact = loadArtifact("Identity");
-  const Identity = new ethers.ContractFactory(idArtifact.abi, idArtifact.bytecode, wallet);
-  const identity = await Identity.deploy({ gasLimit: 5000000 });
-  await identity.waitForDeployment();
-  const identityAddress = await identity.getAddress();
-  console.log(`   Identity deployed to: ${identityAddress}`);
-
-  // Deploy Reputation
-  console.log("5. Deploying Reputation...");
-  const repArtifact = loadArtifact("Reputation");
-  const Reputation = new ethers.ContractFactory(repArtifact.abi, repArtifact.bytecode, wallet);
-  const reputation = await Reputation.deploy(identityAddress, { gasLimit: 5000000 });
-  await reputation.waitForDeployment();
-  const reputationAddress = await reputation.getAddress();
-  console.log(`   Reputation deployed to: ${reputationAddress}`);
-
-  // Deploy TemplateRegistry
-  console.log("6. Deploying TemplateRegistry...");
+  // Deploy TemplateRegistry with address(0) as Reputation
+  console.log("5. Deploying TemplateRegistry...");
   const trArtifact = loadArtifact("TemplateRegistry");
-  const TemplateRegistry = new ethers.ContractFactory(trArtifact.abi, trArtifact.bytecode, wallet);
-  const registry = await TemplateRegistry.deploy(reputationAddress, { gasLimit: 5000000 });
-  await registry.waitForDeployment();
+  const registry = await deployContract("TemplateRegistry", trArtifact, [ZERO_ADDRESS]);
   const registryAddress = await registry.getAddress();
-  console.log(`   TemplateRegistry deployed to: ${registryAddress}`);
+
+  // Deploy Reputation (needs both Registry and Identity)
+  console.log("6. Deploying Reputation...");
+  const repArtifact = loadArtifact("Reputation");
+  const reputation = await deployContract("Reputation", repArtifact, [registryAddress, identityAddress]);
+  const reputationAddress = await reputation.getAddress();
 
   // Deploy AgreementTemplate
   console.log("7. Deploying AgreementTemplate...");
   const agArtifact = loadArtifact("AgreementTemplate");
-  const AgreementTemplate = new ethers.ContractFactory(agArtifact.abi, agArtifact.bytecode, wallet);
-  const agreementTemplate = await AgreementTemplate.deploy(
+  const agreementTemplate = await deployContract("AgreementTemplate", agArtifact, [
     reputationAddress, 
     registryAddress, 
     verificationAddress,
-    { gasLimit: 5000000 }
-  );
-  await agreementTemplate.waitForDeployment();
+    identityAddress,
+  ]);
   const agreementTemplateAddress = await agreementTemplate.getAddress();
-  console.log(`   AgreementTemplate deployed to: ${agreementTemplateAddress}`);
 
   // Register and authorize AgreementTemplate
-  await registry.registerTemplate(agreementTemplateAddress, "Agreement Template", { gasLimit: 200000 });
-  await registry.authorizeTemplate(agreementTemplateAddress, { gasLimit: 200000 });
-  console.log("   AgreementTemplate registered and authorized");
+  console.log("   Registering AgreementTemplate...");
+  await sendTx(registry, "registerTemplate", [agreementTemplateAddress, "Agreement Template"], "Register AgreementTemplate");
+  await sendTx(registry, "authorizeTemplate", [agreementTemplateAddress], "Authorize AgreementTemplate");
 
   // Deploy EscrowSplitTemplate
   console.log("8. Deploying EscrowSplitTemplate...");
   const esArtifact = loadArtifact("EscrowSplitTemplate");
-  const EscrowSplitTemplate = new ethers.ContractFactory(esArtifact.abi, esArtifact.bytecode, wallet);
-  const escrowTemplate = await EscrowSplitTemplate.deploy(
+  const escrowTemplate = await deployContract("EscrowSplitTemplate", esArtifact, [
     reputationAddress, 
     registryAddress,
     verificationAddress,
     feeControllerAddress,
     arbitrationAddress,
     USDC_ADDRESS,
-    { gasLimit: 5000000 }
-  );
-  await escrowTemplate.waitForDeployment();
+    identityAddress,
+  ]);
   const escrowTemplateAddress = await escrowTemplate.getAddress();
-  console.log(`   EscrowSplitTemplate deployed to: ${escrowTemplateAddress}`);
 
   // Register and authorize EscrowSplitTemplate
-  await registry.registerTemplate(escrowTemplateAddress, "Escrow Split Template", { gasLimit: 200000 });
-  await registry.authorizeTemplate(escrowTemplateAddress, { gasLimit: 200000 });
-  console.log("   EscrowSplitTemplate registered and authorized");
+  console.log("   Registering EscrowSplitTemplate...");
+  await sendTx(registry, "registerTemplate", [escrowTemplateAddress, "Escrow Split Template"], "Register EscrowSplitTemplate");
+  await sendTx(registry, "authorizeTemplate", [escrowTemplateAddress], "Authorize EscrowSplitTemplate");
 
   // Deploy InvoiceTemplate
   console.log("9. Deploying InvoiceTemplate...");
   const invArtifact = loadArtifact("InvoiceTemplate");
-  const InvoiceTemplate = new ethers.ContractFactory(invArtifact.abi, invArtifact.bytecode, wallet);
-  const invoiceTemplate = await InvoiceTemplate.deploy(
+  const invoiceTemplate = await deployContract("InvoiceTemplate", invArtifact, [
     reputationAddress, 
     registryAddress,
     verificationAddress,
     USDC_ADDRESS,
-    { gasLimit: 5000000 }
-  );
-  await invoiceTemplate.waitForDeployment();
+    identityAddress,
+  ]);
   const invoiceTemplateAddress = await invoiceTemplate.getAddress();
-  console.log(`   InvoiceTemplate deployed to: ${invoiceTemplateAddress}`);
 
   // Register and authorize InvoiceTemplate
-  await registry.registerTemplate(invoiceTemplateAddress, "Invoice Template", { gasLimit: 200000 });
-  await registry.authorizeTemplate(invoiceTemplateAddress, { gasLimit: 200000 });
-  console.log("   InvoiceTemplate registered and authorized");
+  console.log("   Registering InvoiceTemplate...");
+  await sendTx(registry, "registerTemplate", [invoiceTemplateAddress, "Invoice Template"], "Register InvoiceTemplate");
+  await sendTx(registry, "authorizeTemplate", [invoiceTemplateAddress], "Authorize InvoiceTemplate");
 
   // Deploy SubscriptionTemplate
   console.log("10. Deploying SubscriptionTemplate...");
   const subArtifact = loadArtifact("SubscriptionTemplate");
-  const SubscriptionTemplate = new ethers.ContractFactory(subArtifact.abi, subArtifact.bytecode, wallet);
-  const subscriptionTemplate = await SubscriptionTemplate.deploy(
+  const subscriptionTemplate = await deployContract("SubscriptionTemplate", subArtifact, [
     reputationAddress,
     registryAddress,
     verificationAddress,
     USDC_ADDRESS,
-    { gasLimit: 5000000 }
-  );
-  await subscriptionTemplate.waitForDeployment();
+    identityAddress,
+  ]);
   const subscriptionTemplateAddress = await subscriptionTemplate.getAddress();
-  console.log(`   SubscriptionTemplate deployed to: ${subscriptionTemplateAddress}`);
 
   // Register and authorize SubscriptionTemplate
-  await registry.registerTemplate(subscriptionTemplateAddress, "Subscription Template", { gasLimit: 200000 });
-  await registry.authorizeTemplate(subscriptionTemplateAddress, { gasLimit: 200000 });
-  console.log("   SubscriptionTemplate registered and authorized");
+  console.log("   Registering SubscriptionTemplate...");
+  await sendTx(registry, "registerTemplate", [subscriptionTemplateAddress, "Subscription Template"], "Register SubscriptionTemplate");
+  await sendTx(registry, "authorizeTemplate", [subscriptionTemplateAddress], "Authorize SubscriptionTemplate");
 
   // Deploy RevenueShareTemplate
   console.log("11. Deploying RevenueShareTemplate...");
   const rsArtifact = loadArtifact("RevenueShareTemplate");
-  const RevenueShareTemplate = new ethers.ContractFactory(rsArtifact.abi, rsArtifact.bytecode, wallet);
-  const revenueShareTemplate = await RevenueShareTemplate.deploy(
+  const revenueShareTemplate = await deployContract("RevenueShareTemplate", rsArtifact, [
     reputationAddress,
     registryAddress,
     verificationAddress,
     USDC_ADDRESS,
-    { gasLimit: 5000000 }
-  );
-  await revenueShareTemplate.waitForDeployment();
+    identityAddress,
+  ]);
   const revenueShareTemplateAddress = await revenueShareTemplate.getAddress();
-  console.log(`   RevenueShareTemplate deployed to: ${revenueShareTemplateAddress}`);
 
   // Register and authorize RevenueShareTemplate
-  await registry.registerTemplate(revenueShareTemplateAddress, "Revenue Share Template", { gasLimit: 200000 });
-  await registry.authorizeTemplate(revenueShareTemplateAddress, { gasLimit: 200000 });
-  console.log("   RevenueShareTemplate registered and authorized");
+  console.log("   Registering RevenueShareTemplate...");
+  await sendTx(registry, "registerTemplate", [revenueShareTemplateAddress, "Revenue Share Template"], "Register RevenueShareTemplate");
+  await sendTx(registry, "authorizeTemplate", [revenueShareTemplateAddress], "Authorize RevenueShareTemplate");
 
   console.log("\n========================================");
   console.log("PROTOCOL DEPLOYMENT COMPLETE");

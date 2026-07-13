@@ -2,13 +2,15 @@
 pragma solidity ^0.8.28;
 
 import {IReputation} from "./interfaces/IReputation.sol";
+import {IIdentity} from "./interfaces/IIdentity.sol";
 
 /// @title Reputation
 /// @notice Credit history that survives every deal
 /// @dev Only authorized template contracts can update reputation
+/// @dev Tracks reputation by identityId, not by address
 contract Reputation is IReputation {
-    /// @notice Mapping from address to reputation data
-    mapping(address => ReputationData) private _reputation;
+    /// @notice Mapping from identity ID to reputation data
+    mapping(uint256 => ReputationData) private _reputation;
 
     /// @notice Set of authorized template contracts
     mapping(address => bool) private _authorizedTemplates;
@@ -16,9 +18,12 @@ contract Reputation is IReputation {
     /// @notice Registry contract that can authorize templates
     address public immutable REGISTRY;
 
+    /// @notice Identity contract for resolving addresses to identities
+    IIdentity public immutable IDENTITY;
+
     /// @notice Emitted when reputation is updated
     event ReputationUpdated(
-        address indexed party,
+        uint256 indexed identityId,
         uint256 completedDeals,
         uint256 disputedDeals,
         uint256 financedDeals,
@@ -34,93 +39,99 @@ contract Reputation is IReputation {
 
     /// @notice Constructor
     /// @param registry Address of the TemplateRegistry contract
-    constructor(address registry) {
-        // Note: In production, registry should always be valid
-        // The require is omitted here for testing convenience
+    /// @param identity Address of the Identity contract
+    constructor(address registry, address identity) {
+        require(registry != address(0), "Reputation: registry is zero address");
+        require(identity != address(0), "Reputation: identity is zero address");
         REGISTRY = registry;
+        IDENTITY = IIdentity(identity);
     }
 
     /// @notice Record a successful settlement
-    /// @param party The address of the party
+    /// @param identityId The identity ID of the party
     /// @param volume The deal volume in USDC (6 decimals)
-    function recordSuccessfulSettlement(address party, uint256 volume) external {
+    function recordSuccessfulSettlement(uint256 identityId, uint256 volume) external {
         require(_authorizedTemplates[msg.sender], "Reputation: caller not authorized");
+        require(identityId != 0, "Reputation: identityId is zero");
 
-        _reputation[party].completedDeals++;
-        _reputation[party].totalVolume += volume;
-        _reputation[party].score = _calculateScore(_reputation[party]);
+        _reputation[identityId].completedDeals++;
+        _reputation[identityId].totalVolume += volume;
+        _reputation[identityId].score = _calculateScore(_reputation[identityId]);
 
         emit ReputationUpdated(
-            party,
-            _reputation[party].completedDeals,
-            _reputation[party].disputedDeals,
-            _reputation[party].financedDeals,
-            _reputation[party].totalVolume,
-            _reputation[party].score
+            identityId,
+            _reputation[identityId].completedDeals,
+            _reputation[identityId].disputedDeals,
+            _reputation[identityId].financedDeals,
+            _reputation[identityId].totalVolume,
+            _reputation[identityId].score
         );
     }
 
     /// @notice Record a disputed deal
-    /// @param party The address of the party
-    function recordDispute(address party) external {
+    /// @param identityId The identity ID of the party
+    function recordDispute(uint256 identityId) external {
         require(_authorizedTemplates[msg.sender], "Reputation: caller not authorized");
+        require(identityId != 0, "Reputation: identityId is zero");
 
-        _reputation[party].disputedDeals++;
-        _reputation[party].score = _calculateScore(_reputation[party]);
+        _reputation[identityId].disputedDeals++;
+        _reputation[identityId].score = _calculateScore(_reputation[identityId]);
 
         emit ReputationUpdated(
-            party,
-            _reputation[party].completedDeals,
-            _reputation[party].disputedDeals,
-            _reputation[party].financedDeals,
-            _reputation[party].totalVolume,
-            _reputation[party].score
+            identityId,
+            _reputation[identityId].completedDeals,
+            _reputation[identityId].disputedDeals,
+            _reputation[identityId].financedDeals,
+            _reputation[identityId].totalVolume,
+            _reputation[identityId].score
         );
     }
 
     /// @notice Record a default (unpaid obligation)
-    /// @param party The address of the party
-    function recordDefault(address party) external {
+    /// @param identityId The identity ID of the party
+    function recordDefault(uint256 identityId) external {
         require(_authorizedTemplates[msg.sender], "Reputation: caller not authorized");
+        require(identityId != 0, "Reputation: identityId is zero");
 
-        _reputation[party].disputedDeals++;
-        _reputation[party].score = _calculateScore(_reputation[party]);
+        _reputation[identityId].disputedDeals++;
+        _reputation[identityId].score = _calculateScore(_reputation[identityId]);
 
         emit ReputationUpdated(
-            party,
-            _reputation[party].completedDeals,
-            _reputation[party].disputedDeals,
-            _reputation[party].financedDeals,
-            _reputation[party].totalVolume,
-            _reputation[party].score
+            identityId,
+            _reputation[identityId].completedDeals,
+            _reputation[identityId].disputedDeals,
+            _reputation[identityId].financedDeals,
+            _reputation[identityId].totalVolume,
+            _reputation[identityId].score
         );
     }
 
     /// @notice Record a financed deal
-    /// @param party The address of the financier
+    /// @param identityId The identity ID of the financier
     /// @param volume The financed volume in USDC
-    function recordFinancedDeal(address party, uint256 volume) external {
+    function recordFinancedDeal(uint256 identityId, uint256 volume) external {
         require(_authorizedTemplates[msg.sender], "Reputation: caller not authorized");
+        require(identityId != 0, "Reputation: identityId is zero");
 
-        _reputation[party].financedDeals++;
-        _reputation[party].totalVolume += volume;
-        _reputation[party].score = _calculateScore(_reputation[party]);
+        _reputation[identityId].financedDeals++;
+        _reputation[identityId].totalVolume += volume;
+        _reputation[identityId].score = _calculateScore(_reputation[identityId]);
 
         emit ReputationUpdated(
-            party,
-            _reputation[party].completedDeals,
-            _reputation[party].disputedDeals,
-            _reputation[party].financedDeals,
-            _reputation[party].totalVolume,
-            _reputation[party].score
+            identityId,
+            _reputation[identityId].completedDeals,
+            _reputation[identityId].disputedDeals,
+            _reputation[identityId].financedDeals,
+            _reputation[identityId].totalVolume,
+            _reputation[identityId].score
         );
     }
 
-    /// @notice Get reputation data for an address
-    /// @param party The address to query
+    /// @notice Get reputation data for an identity
+    /// @param identityId The identity ID to query
     /// @return data The reputation data struct
-    function getReputation(address party) external view returns (ReputationData memory data) {
-        return _reputation[party];
+    function getReputation(uint256 identityId) external view returns (ReputationData memory data) {
+        return _reputation[identityId];
     }
 
     /// @notice Check if a caller is an authorized template
@@ -154,7 +165,7 @@ contract Reputation is IReputation {
     }
 
     /// @notice Calculate reputation score
-    /// @dev Score = (completed * 10 - disputed * 30) / max(completed, 1)
+    /// @dev Score = (completed * 10 - disputed * 30)
     /// @param data The reputation data
     /// @return score The calculated score
     function _calculateScore(ReputationData memory data) private pure returns (uint256 score) {

@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {ITemplate} from "./interfaces/ITemplate.sol";
 import {IReputation} from "./interfaces/IReputation.sol";
+import {IIdentity} from "./interfaces/IIdentity.sol";
 import {BaseTemplate} from "./base/BaseTemplate.sol";
 import {TemplateRegistry} from "./TemplateRegistry.sol";
 
@@ -14,13 +15,16 @@ contract InvoiceTemplate is ITemplate, BaseTemplate {
     struct Invoice {
         uint256 invoiceId;
         address issuer;
+        uint256 issuerIdentityId;
         address payer;
+        uint256 payerIdentityId;
         uint256 amount;
         uint256 dueDate;
         InvoiceState state;
         uint256 agreementId; // Optional link to AgreementTemplate
         uint256 financedAt;
         address financier;
+        uint256 financierIdentityId;
         bytes32 termsHash;
         uint256 createdAt;
         uint256 updatedAt;
@@ -70,18 +74,21 @@ contract InvoiceTemplate is ITemplate, BaseTemplate {
     /// @param registry Address of the TemplateRegistry contract
     /// @param verification Address of the VerificationRegistry contract
     /// @param token Address of the payment token (USDC)
+    /// @param identity Address of the Identity contract
     constructor(
         address reputation,
         address registry,
         address verification,
-        address token
-    ) BaseTemplate(reputation, registry, verification) {
+        address token,
+        address identity
+    ) BaseTemplate(reputation, registry, verification, identity) {
         require(token != address(0), "InvoiceTemplate: token is zero address");
         TOKEN = token;
     }
 
     /// @notice Create a new invoice
     /// @param payer Address that will pay the invoice
+    /// @param payerIdentityId Identity ID of the payer
     /// @param amount Invoice amount in token units
     /// @param dueDate Unix timestamp for payment deadline
     /// @param agreementId Optional link to AgreementTemplate
@@ -89,6 +96,7 @@ contract InvoiceTemplate is ITemplate, BaseTemplate {
     /// @return invoiceId The new invoice ID
     function createInvoice(
         address payer,
+        uint256 payerIdentityId,
         uint256 amount,
         uint256 dueDate,
         uint256 agreementId,
@@ -107,13 +115,16 @@ contract InvoiceTemplate is ITemplate, BaseTemplate {
         _invoices[invoiceId] = Invoice({
             invoiceId: invoiceId,
             issuer: msg.sender,
+            issuerIdentityId: IIdentity(IDENTITY).getIdentityByOwner(msg.sender).id,
             payer: payer,
+            payerIdentityId: payerIdentityId,
             amount: amount,
             dueDate: dueDate,
             state: InvoiceState.Created,
             agreementId: agreementId,
             financedAt: 0,
             financier: address(0),
+            financierIdentityId: 0,
             termsHash: termsHash,
             createdAt: block.timestamp,
             updatedAt: block.timestamp
@@ -141,7 +152,8 @@ contract InvoiceTemplate is ITemplate, BaseTemplate {
     /// @notice Mark invoice as financed by a third party
     /// @dev Used for marketplace/factoring integration
     /// @param invoiceId The invoice ID
-    function financeInvoice(uint256 invoiceId) external {
+    /// @param financierIdentityId Identity ID of the financier
+    function financeInvoice(uint256 invoiceId, uint256 financierIdentityId) external {
         require(invoiceId != 0 && invoiceId <= _invoiceCount, 
             "InvoiceTemplate: invalid invoice ID");
         require(_invoices[invoiceId].state == InvoiceState.Accepted, 
@@ -153,11 +165,12 @@ contract InvoiceTemplate is ITemplate, BaseTemplate {
         _invoices[invoiceId].state = InvoiceState.Financed;
         _invoices[invoiceId].financedAt = block.timestamp;
         _invoices[invoiceId].financier = msg.sender;
+        _invoices[invoiceId].financierIdentityId = financierIdentityId;
         _invoices[invoiceId].updatedAt = block.timestamp;
 
         // Update reputation for financier
         IReputation(REPUTATION).recordFinancedDeal(
-            msg.sender, 
+            financierIdentityId, 
             _invoices[invoiceId].amount
         );
 
@@ -204,7 +217,7 @@ contract InvoiceTemplate is ITemplate, BaseTemplate {
 
         // Update reputation for payer on successful settlement
         IReputation(REPUTATION).recordSuccessfulSettlement(
-            _invoices[invoiceId].payer,
+            _invoices[invoiceId].payerIdentityId,
             amount
         );
 
@@ -233,7 +246,7 @@ contract InvoiceTemplate is ITemplate, BaseTemplate {
         _invoices[invoiceId].updatedAt = block.timestamp;
 
         // Update reputation for payer
-        IReputation(REPUTATION).recordDefault(_invoices[invoiceId].payer);
+        IReputation(REPUTATION).recordDefault(_invoices[invoiceId].payerIdentityId);
 
         emit InvoiceDefaulted(invoiceId);
     }

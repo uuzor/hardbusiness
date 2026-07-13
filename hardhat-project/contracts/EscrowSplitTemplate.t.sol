@@ -8,6 +8,7 @@ import "../contracts/TemplateRegistry.sol";
 import "../contracts/VerificationRegistry.sol";
 import "../contracts/FeeController.sol";
 import "../contracts/ArbitrationTemplate.sol";
+import "../contracts/Identity.sol";
 
 contract MockERC20 {
     mapping(address => uint256) public balanceOf;
@@ -50,6 +51,7 @@ contract EscrowSplitTemplateTest is Test {
     VerificationRegistry public verification;
     FeeController public feeController;
     ArbitrationTemplate public arbitration;
+    Identity public identity;
     MockERC20 public usdc;
     
     address public payer = address(0x1);
@@ -63,14 +65,16 @@ contract EscrowSplitTemplateTest is Test {
         usdc = new MockERC20();
         // Deploy registry first
         registry = new TemplateRegistry(address(0));
+        // Deploy identity
+        identity = new Identity(address(this), address(registry));
         // Deploy verification
-        verification = new VerificationRegistry();
+        verification = new VerificationRegistry(address(identity));
         // Deploy fee controller
         feeController = new FeeController(address(this));
         // Deploy arbitration
         arbitration = new ArbitrationTemplate();
         // Deploy reputation
-        reputation = new Reputation(address(registry));
+        reputation = new Reputation(address(registry), address(identity));
         // Deploy escrow template
         escrow = new EscrowSplitTemplate(
             address(reputation), 
@@ -78,7 +82,8 @@ contract EscrowSplitTemplateTest is Test {
             address(verification),
             address(feeController),
             address(arbitration),
-            address(usdc)
+            address(usdc),
+            address(identity)
         );
         
         // Register and authorize escrow template
@@ -103,7 +108,7 @@ contract EscrowSplitTemplateTest is Test {
         bps[1] = 3000; // 30%
         
         vm.prank(payer);
-        uint256 escrowId = escrow.createEscrow(ESCROW_AMOUNT, recipients, bps, 0);
+        uint256 escrowId = escrow.createEscrow(ESCROW_AMOUNT, 1, recipients, new uint256[](2), bps, 0);
         
         assertEq(escrowId, 1);
         
@@ -125,7 +130,7 @@ contract EscrowSplitTemplateTest is Test {
         
         vm.prank(payer);
         vm.expectRevert("EscrowSplitTemplate: bps must sum to 10000");
-        escrow.createEscrow(ESCROW_AMOUNT, recipients, bps, 0);
+        escrow.createEscrow(ESCROW_AMOUNT, 1, recipients, new uint256[](2), bps, 0);
     }
     
     function test_RevertOnTooManyRecipients() public {
@@ -139,7 +144,7 @@ contract EscrowSplitTemplateTest is Test {
         
         vm.prank(payer);
         vm.expectRevert("EscrowSplitTemplate: invalid recipient count");
-        escrow.createEscrow(ESCROW_AMOUNT, recipients, bps, 0);
+        escrow.createEscrow(ESCROW_AMOUNT, 1, recipients, new uint256[](2), bps, 0);
     }
     
     function test_RevertOnDuplicateRecipients() public {
@@ -153,7 +158,7 @@ contract EscrowSplitTemplateTest is Test {
 
         vm.prank(payer);
         vm.expectRevert("EscrowSplitTemplate: duplicate recipients not allowed");
-        escrow.createEscrow(ESCROW_AMOUNT, recipients, bps, 0);
+        escrow.createEscrow(ESCROW_AMOUNT, 1, recipients, new uint256[](2), bps, 0);
     }
 
     function test_RevertOnResolveAfterCompletion() public {
@@ -298,7 +303,7 @@ contract EscrowSplitTemplateTest is Test {
         bps[1] = 3000;
         
         vm.prank(payer);
-        return escrow.createEscrow(ESCROW_AMOUNT, recipients, bps, 0);
+        return escrow.createEscrow(ESCROW_AMOUNT, 1, recipients, new uint256[](2), bps, 0);
     }
     
     function _createEscrowWithMilestones() internal returns (uint256) {

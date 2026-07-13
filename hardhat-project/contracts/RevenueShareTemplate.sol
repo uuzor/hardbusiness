@@ -78,12 +78,14 @@ contract RevenueShareTemplate is ITemplate, BaseTemplate {
     /// @param registry Address of the TemplateRegistry contract
     /// @param verification Address of the VerificationRegistry contract
     /// @param token Address of the payment token
+    /// @param identity Address of the Identity contract
     constructor(
         address reputation,
         address registry,
         address verification,
-        address token
-    ) BaseTemplate(reputation, registry, verification) {
+        address token,
+        address identity
+    ) BaseTemplate(reputation, registry, verification, identity) {
         require(token != address(0), "RevenueShareTemplate: token is zero address");
         TOKEN = token;
     }

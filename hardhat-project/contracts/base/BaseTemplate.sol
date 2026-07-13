@@ -4,6 +4,7 @@ pragma solidity ^0.8.28;
 import {ITemplate} from "../interfaces/ITemplate.sol";
 import {TemplateAccess} from "../access/TemplateAccess.sol";
 import {IVerification} from "../interfaces/IVerification.sol";
+import {IIdentity} from "../interfaces/IIdentity.sol";
 
 /// @title BaseTemplate
 /// @notice Base contract with shared functionality for all templates
@@ -16,6 +17,9 @@ abstract contract BaseTemplate is ITemplate, TemplateAccess {
 
     /// @notice Address of the verification registry
     address public immutable VERIFICATION;
+
+    /// @notice Address of the identity contract
+    address public immutable IDENTITY;
 
     /// @notice Protocol owner
     address public owner;
@@ -33,20 +37,24 @@ abstract contract BaseTemplate is ITemplate, TemplateAccess {
     /// @param reputation Address of the Reputation contract
     /// @param registry Address of the TemplateRegistry contract
     /// @param verification Address of the VerificationRegistry contract
-    constructor(address reputation, address registry, address verification) {
+    /// @param identity Address of the Identity contract
+    constructor(address reputation, address registry, address verification, address identity) {
         require(reputation != address(0), "BaseTemplate: reputation is zero address");
         require(registry != address(0), "BaseTemplate: registry is zero address");
         REPUTATION = reputation;
         REGISTRY = registry;
         VERIFICATION = verification;
+        IDENTITY = identity;
         owner = msg.sender;
     }
 
-    /// @notice Validate that address is verified
+    /// @notice Validate that address is verified (via their identity)
     modifier onlyVerified(address account) {
-        if (VERIFICATION != address(0)) {
+        if (VERIFICATION != address(0) && IDENTITY != address(0)) {
+            // Resolve address to identity ID
+            uint256 identityId = IIdentity(IDENTITY).getIdentityByOwner(account).id;
             require(
-                IVerification(VERIFICATION).isVerified(account),
+                IVerification(VERIFICATION).isVerified(identityId),
                 "BaseTemplate: account not verified"
             );
         }
