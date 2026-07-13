@@ -5,6 +5,9 @@ import "forge-std/Test.sol";
 import "../contracts/EscrowSplitTemplate.sol";
 import "../contracts/Reputation.sol";
 import "../contracts/TemplateRegistry.sol";
+import "../contracts/VerificationRegistry.sol";
+import "../contracts/FeeController.sol";
+import "../contracts/ArbitrationTemplate.sol";
 
 contract MockERC20 {
     mapping(address => uint256) public balanceOf;
@@ -44,6 +47,9 @@ contract EscrowSplitTemplateTest is Test {
     EscrowSplitTemplate public escrow;
     Reputation public reputation;
     TemplateRegistry public registry;
+    VerificationRegistry public verification;
+    FeeController public feeController;
+    ArbitrationTemplate public arbitration;
     MockERC20 public usdc;
     
     address public payer = address(0x1);
@@ -57,10 +63,23 @@ contract EscrowSplitTemplateTest is Test {
         usdc = new MockERC20();
         // Deploy registry first
         registry = new TemplateRegistry(address(0));
+        // Deploy verification
+        verification = new VerificationRegistry();
+        // Deploy fee controller
+        feeController = new FeeController(address(this));
+        // Deploy arbitration
+        arbitration = new ArbitrationTemplate();
         // Deploy reputation
         reputation = new Reputation(address(registry));
         // Deploy escrow template
-        escrow = new EscrowSplitTemplate(address(reputation), address(registry), address(usdc));
+        escrow = new EscrowSplitTemplate(
+            address(reputation), 
+            address(registry), 
+            address(verification),
+            address(feeController),
+            address(arbitration),
+            address(usdc)
+        );
         
         // Register and authorize escrow template
         registry.registerTemplate(address(escrow), "Escrow Split Template");

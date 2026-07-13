@@ -5,11 +5,13 @@ import "forge-std/Test.sol";
 import "../contracts/AgreementTemplate.sol";
 import "../contracts/Reputation.sol";
 import "../contracts/TemplateRegistry.sol";
+import "../contracts/VerificationRegistry.sol";
 
 contract AgreementTemplateTest is Test {
     AgreementTemplate public agreement;
     Reputation public reputation;
     TemplateRegistry public registry;
+    VerificationRegistry public verification;
     
     address public buyer = address(0x1);
     address public supplier = address(0x2);
@@ -21,10 +23,12 @@ contract AgreementTemplateTest is Test {
     function setUp() public {
         // Deploy registry first with placeholder
         registry = new TemplateRegistry(address(0));
+        // Deploy verification
+        verification = new VerificationRegistry();
         // Deploy reputation
         reputation = new Reputation(address(registry));
         // Deploy agreement template
-        agreement = new AgreementTemplate(address(reputation), address(registry));
+        agreement = new AgreementTemplate(address(reputation), address(registry), address(verification));
         
         // Register and authorize agreement template
         registry.registerTemplate(address(agreement), "Agreement Template");

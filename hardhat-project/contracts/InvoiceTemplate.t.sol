@@ -5,6 +5,7 @@ import "forge-std/Test.sol";
 import "../contracts/InvoiceTemplate.sol";
 import "../contracts/Reputation.sol";
 import "../contracts/TemplateRegistry.sol";
+import "../contracts/VerificationRegistry.sol";
 
 contract MockToken {
     mapping(address => uint256) public balanceOf;
@@ -39,6 +40,7 @@ contract InvoiceTemplateTest is Test {
     InvoiceTemplate public invoice;
     Reputation public reputation;
     TemplateRegistry public registry;
+    VerificationRegistry public verification;
     MockToken public token;
     
     address public issuer = address(0x1);
@@ -55,10 +57,12 @@ contract InvoiceTemplateTest is Test {
         token = new MockToken();
         // Deploy registry first
         registry = new TemplateRegistry(address(0));
+        // Deploy verification
+        verification = new VerificationRegistry();
         // Deploy reputation
         reputation = new Reputation(address(registry));
         // Deploy invoice template
-        invoice = new InvoiceTemplate(address(reputation), address(registry), address(token));
+        invoice = new InvoiceTemplate(address(reputation), address(registry), address(verification), address(token));
         
         // Register and authorize invoice template
         registry.registerTemplate(address(invoice), "Invoice Template");

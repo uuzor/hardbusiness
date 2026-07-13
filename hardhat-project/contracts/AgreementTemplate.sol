@@ -98,7 +98,12 @@ contract AgreementTemplate is ITemplate, BaseTemplate {
     /// @notice Constructor
     /// @param reputation Address of the Reputation contract
     /// @param registry Address of the TemplateRegistry contract
-    constructor(address reputation, address registry) BaseTemplate(reputation, registry) {}
+    /// @param verification Address of the VerificationRegistry contract
+    constructor(
+        address reputation, 
+        address registry, 
+        address verification
+    ) BaseTemplate(reputation, registry, verification) {}
 
     /// @notice Create a new agreement
     /// @param agreementType Type of agreement

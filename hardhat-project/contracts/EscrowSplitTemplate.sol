@@ -3,8 +3,10 @@ pragma solidity ^0.8.28;
 
 import {ITemplate} from "./interfaces/ITemplate.sol";
 import {IReputation} from "./interfaces/IReputation.sol";
+import {IArbitration} from "./interfaces/IArbitration.sol";
 import {BaseTemplate} from "./base/BaseTemplate.sol";
 import {TemplateRegistry} from "./TemplateRegistry.sol";
+import {FeeController} from "./FeeController.sol";
 
 /// @title EscrowSplitTemplate
 /// @notice Multi-party payment splits with milestone support
@@ -18,6 +20,7 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
         uint256 totalAmount;
         uint256 fundedAmount;
         uint256 releasedAmount; // Track total released for precision
+        uint256 totalFeesPaid;
         DealState state;
         uint256 agreementId; // Optional link to AgreementTemplate
         uint256 createdAt;
@@ -69,6 +72,12 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
     /// @notice Allowed token (USDC)
     address public immutable USDC;
 
+    /// @notice Fee controller address
+    FeeController public feeController;
+
+    /// @notice Arbitration template address
+    IArbitration public arbitrationTemplate;
+
     /// @notice Emitted when escrow is created
     event EscrowCreated(
         uint256 indexed escrowId,
@@ -112,7 +121,8 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
     event FundsDistributed(
         uint256 indexed escrowId,
         address indexed to,
-        uint256 amount
+        uint256 amount,
+        uint256 feeAmount
     );
 
     /// @notice Emitted when dispute is raised
@@ -128,17 +138,59 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
         uint8 action
     );
 
+    /// @notice Emitted when fee controller is updated
+    event FeeControllerUpdated(address indexed oldFeeController, address indexed newFeeController);
+
+    /// @notice Emitted when arbitration template is updated
+    event ArbitrationTemplateUpdated(address indexed oldArbitration, address indexed newArbitration);
+
     /// @notice Constructor
     /// @param reputation Address of the Reputation contract
     /// @param registry Address of the TemplateRegistry contract
+    /// @param verification Address of the VerificationRegistry contract
+    /// @param feeCtrl Address of the FeeController contract
+    /// @param arbitration Address of the ArbitrationTemplate contract
     /// @param usdc Address of the USDC token
     constructor(
         address reputation,
         address registry,
+        address verification,
+        address feeCtrl,
+        address arbitration,
         address usdc
-    ) BaseTemplate(reputation, registry) {
+    ) BaseTemplate(reputation, registry, verification) {
         require(usdc != address(0), "EscrowSplitTemplate: USDC is zero address");
         USDC = usdc;
+        feeController = FeeController(feeCtrl);
+        arbitrationTemplate = IArbitration(arbitration);
+    }
+
+    /// @notice Set fee controller
+    /// @param _feeController Address of the FeeController contract
+    function setFeeController(address _feeController) external {
+        require(msg.sender == BaseTemplate(this).owner(), "EscrowSplitTemplate: caller is not owner");
+        address old = address(feeController);
+        feeController = FeeController(_feeController);
+        emit FeeControllerUpdated(old, _feeController);
+    }
+
+    /// @notice Set arbitration template
+    /// @param _arbitration Address of the ArbitrationTemplate contract
+    function setArbitrationTemplate(address _arbitration) external {
+        require(msg.sender == BaseTemplate(this).owner(), "EscrowSplitTemplate: caller is not owner");
+        address old = address(arbitrationTemplate);
+        arbitrationTemplate = IArbitration(_arbitration);
+        emit ArbitrationTemplateUpdated(old, _arbitration);
+    }
+
+    /// @notice Check if escrow has open dispute
+    modifier noOpenDispute(uint256 escrowId) {
+        require(
+            address(arbitrationTemplate) == address(0) ||
+            !arbitrationTemplate.hasOpenDispute(escrowId, address(this)),
+            "EscrowSplitTemplate: escrow has open dispute"
+        );
+        _;
     }
 
     /// @notice Create a new escrow with split recipients
@@ -175,6 +227,7 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
             totalAmount: totalAmount,
             fundedAmount: 0,
             releasedAmount: 0,
+            totalFeesPaid: 0,
             state: DealState.Created,
             agreementId: agreementId,
             createdAt: block.timestamp,
@@ -485,20 +538,39 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
         }
     }
 
-    /// @notice Distribute amount to recipients proportionally
+    /// @notice Distribute amount to recipients proportionally (after fees)
     function _distributeToRecipients(uint256 escrowId, uint256 amount) private {
         // Reentrancy guard
         require(!_distributing[escrowId], "EscrowSplitTemplate: reentrancy detected");
         _distributing[escrowId] = true;
 
         Recipient[] storage recipients = _escrowRecipients[escrowId];
+        Escrow storage escrow = _escrows[escrowId];
 
+        // Calculate fee if fee controller is set
+        uint256 feeAmount = 0;
+        uint256 netAmount = amount;
+        
+        if (address(feeController) != address(0)) {
+            (netAmount, feeAmount) = feeController.takeFee(amount);
+            escrow.totalFeesPaid += feeAmount;
+            
+            // Transfer fee to treasury
+            if (feeAmount > 0) {
+                address treasury = feeController.treasury();
+                if (treasury != address(0)) {
+                    IERC20(USDC).transfer(treasury, feeAmount);
+                }
+            }
+        }
+
+        // Distribute net amount to recipients
         for (uint256 i = 0; i < recipients.length; i++) {
-            uint256 recipientAmount = (amount * recipients[i].bps) / 10000;
+            uint256 recipientAmount = (netAmount * recipients[i].bps) / 10000;
             if (recipientAmount > 0) {
                 recipients[i].released = true;
                 IERC20(USDC).transfer(recipients[i].recipientAddress, recipientAmount);
-                emit FundsDistributed(escrowId, recipients[i].recipientAddress, recipientAmount);
+                emit FundsDistributed(escrowId, recipients[i].recipientAddress, recipientAmount, feeAmount);
             }
         }
 

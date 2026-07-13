@@ -68,12 +68,14 @@ contract InvoiceTemplate is ITemplate, BaseTemplate {
     /// @notice Constructor
     /// @param reputation Address of the Reputation contract
     /// @param registry Address of the TemplateRegistry contract
+    /// @param verification Address of the VerificationRegistry contract
     /// @param token Address of the payment token (USDC)
     constructor(
         address reputation,
         address registry,
+        address verification,
         address token
-    ) BaseTemplate(reputation, registry) {
+    ) BaseTemplate(reputation, registry, verification) {
         require(token != address(0), "InvoiceTemplate: token is zero address");
         TOKEN = token;
     }

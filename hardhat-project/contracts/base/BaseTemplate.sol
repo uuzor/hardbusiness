@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {ITemplate} from "../interfaces/ITemplate.sol";
 import {TemplateAccess} from "../access/TemplateAccess.sol";
+import {IVerification} from "../interfaces/IVerification.sol";
 
 /// @title BaseTemplate
 /// @notice Base contract with shared functionality for all templates
@@ -12,6 +13,12 @@ abstract contract BaseTemplate is ITemplate, TemplateAccess {
 
     /// @notice Address of the template registry
     address public immutable REGISTRY;
+
+    /// @notice Address of the verification registry
+    address public immutable VERIFICATION;
+
+    /// @notice Protocol owner
+    address public owner;
 
     /// @notice Modifier to ensure deal is in valid state for transition
     modifier onlyWhenNotFinalized(DealState current) {
@@ -25,11 +32,25 @@ abstract contract BaseTemplate is ITemplate, TemplateAccess {
     /// @notice Constructor
     /// @param reputation Address of the Reputation contract
     /// @param registry Address of the TemplateRegistry contract
-    constructor(address reputation, address registry) {
+    /// @param verification Address of the VerificationRegistry contract
+    constructor(address reputation, address registry, address verification) {
         require(reputation != address(0), "BaseTemplate: reputation is zero address");
         require(registry != address(0), "BaseTemplate: registry is zero address");
         REPUTATION = reputation;
         REGISTRY = registry;
+        VERIFICATION = verification;
+        owner = msg.sender;
+    }
+
+    /// @notice Validate that address is verified
+    modifier onlyVerified(address account) {
+        if (VERIFICATION != address(0)) {
+            require(
+                IVerification(VERIFICATION).isVerified(account),
+                "BaseTemplate: account not verified"
+            );
+        }
+        _;
     }
 
     /// @notice Validate approval rules
