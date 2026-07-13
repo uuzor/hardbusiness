@@ -13,19 +13,27 @@ interface IReputation {
     }
 
     /// @notice Record a successful settlement
-    function recordSuccessfulSettlement(address party, uint256 volume) external;
+    /// @param identityId The identity ID of the party
+    /// @param volume The deal volume in USDC (6 decimals)
+    function recordSuccessfulSettlement(uint256 identityId, uint256 volume) external;
 
     /// @notice Record a disputed deal
-    function recordDispute(address party) external;
-
+    /// @param identityId The identity ID of the party
+    function recordDispute(uint256 identityId) external;
+    
     /// @notice Record a default (unpaid obligation)
-    function recordDefault(address party) external;
-
+    /// @param identityId The identity ID of the party
+    function recordDefault(uint256 identityId) external;
+    
     /// @notice Record a financed deal
-    function recordFinancedDeal(address party, uint256 volume) external;
-
-    /// @notice Get reputation data for an address
-    function getReputation(address party) external view returns (ReputationData memory);
+    /// @param identityId The identity ID of the financier
+    /// @param volume The financed volume in USDC
+    function recordFinancedDeal(uint256 identityId, uint256 volume) external;
+    
+    /// @notice Get reputation data for an identity
+    /// @param identityId The identity ID to query
+    /// @return data The reputation data struct
+    function getReputation(uint256 identityId) external view returns (ReputationData memory);
 
     /// @notice Check if a caller is an authorized template
     function isAuthorizedTemplate(address template) external view returns (bool);

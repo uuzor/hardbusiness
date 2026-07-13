@@ -111,7 +111,7 @@ npx hardhat verify --network arcTestnet <contract_address> <constructor_args>
 | Network | Chain ID | RPC URL | Explorer |
 |---------|----------|---------|----------|
 | Polygon Amoy | 80002 | https://polygon-amoy.drpc.org | https://amoy.polygonscan.com |
-| ARC Testnet | TBD | https://arc-testnet.drpc.org | TBD |
+| ARC Testnet | 70700 | https://arc-testnet.drpc.org | https://testnet.arcscan.io |
 
 ## Troubleshooting
 

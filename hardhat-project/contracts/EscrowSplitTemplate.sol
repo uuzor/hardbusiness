@@ -16,6 +16,7 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
     struct Escrow {
         uint256 escrowId;
         address payer;
+        uint256 payerIdentityId; // Identity ID of the payer
         address token; // USDC address
         uint256 totalAmount;
         uint256 fundedAmount;
@@ -30,6 +31,7 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
     /// @notice Recipient data
     struct Recipient {
         address payable recipientAddress;
+        uint256 identityId; // Identity ID of the recipient
         uint256 bps; // Basis points (1% = 100 bps, max 10000)
         bool approved;
         bool released;
@@ -151,14 +153,16 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
     /// @param feeCtrl Address of the FeeController contract
     /// @param arbitration Address of the ArbitrationTemplate contract
     /// @param usdc Address of the USDC token
+    /// @param identity Address of the Identity contract
     constructor(
         address reputation,
         address registry,
         address verification,
         address feeCtrl,
         address arbitration,
-        address usdc
-    ) BaseTemplate(reputation, registry, verification) {
+        address usdc,
+        address identity
+    ) BaseTemplate(reputation, registry, verification, identity) {
         require(usdc != address(0), "EscrowSplitTemplate: USDC is zero address");
         USDC = usdc;
         feeController = FeeController(feeCtrl);
@@ -195,23 +199,29 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
 
     /// @notice Create a new escrow with split recipients
     /// @param totalAmount Total amount to be held in escrow
+    /// @param payerIdentityId Identity ID of the payer
     /// @param recipients Array of recipient addresses
+    /// @param recipientIdentityIds Array of identity IDs for recipients
     /// @param bpsArray Array of basis points for each recipient (must sum to 10000)
     /// @param agreementId Optional link to AgreementTemplate
     /// @return escrowId The new escrow ID
     function createEscrow(
         uint256 totalAmount,
+        uint256 payerIdentityId,
         address[] memory recipients,
+        uint256[] memory recipientIdentityIds,
         uint256[] memory bpsArray,
         uint256 agreementId
     ) external returns (uint256 escrowId) {
-        require(recipients.length == bpsArray.length, 
+        require(recipients.length == bpsArray.length,
             "EscrowSplitTemplate: arrays length mismatch");
-        require(recipients.length >= 1 && recipients.length <= 10, 
+        require(recipients.length == recipientIdentityIds.length,
+            "EscrowSplitTemplate: arrays length mismatch");
+        require(recipients.length >= 1 && recipients.length <= 10,
             "EscrowSplitTemplate: invalid recipient count");
-        require(_validateBpsSum(bpsArray), 
+        require(_validateBpsSum(bpsArray),
             "EscrowSplitTemplate: bps must sum to 10000");
-        require(_noDuplicateRecipients(recipients), 
+        require(_noDuplicateRecipients(recipients),
             "EscrowSplitTemplate: duplicate recipients not allowed");
 
         // Register deal in registry
@@ -223,6 +233,7 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
         _escrows[escrowId] = Escrow({
             escrowId: escrowId,
             payer: msg.sender,
+            payerIdentityId: payerIdentityId,
             token: USDC,
             totalAmount: totalAmount,
             fundedAmount: 0,
@@ -238,6 +249,7 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
         for (uint256 i = 0; i < recipients.length; i++) {
             _escrowRecipients[escrowId].push(Recipient({
                 recipientAddress: payable(recipients[i]),
+                identityId: recipientIdentityIds[i],
                 bps: bpsArray[i],
                 approved: false,
                 released: false
@@ -247,7 +259,6 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
 
         emit EscrowCreated(escrowId, msg.sender, USDC, totalAmount, agreementId);
     }
-
     /// @notice Check for duplicate recipients
     function _noDuplicateRecipients(address[] memory recipients) private pure returns (bool) {
         for (uint256 i = 0; i < recipients.length; i++) {
@@ -531,7 +542,7 @@ contract EscrowSplitTemplate is ITemplate, BaseTemplate {
         if (_allMilestonesReleased(escrowId)) {
             escrow.state = DealState.Completed;
             IReputation(REPUTATION).recordSuccessfulSettlement(
-                escrow.payer,
+                escrow.payerIdentityId,
                 escrow.totalAmount
             );
             TemplateRegistry(REGISTRY).updateDealState(escrowId, DealState.Completed);

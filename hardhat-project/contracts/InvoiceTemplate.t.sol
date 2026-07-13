@@ -6,6 +6,7 @@ import "../contracts/InvoiceTemplate.sol";
 import "../contracts/Reputation.sol";
 import "../contracts/TemplateRegistry.sol";
 import "../contracts/VerificationRegistry.sol";
+import "../contracts/Identity.sol";
 
 contract MockToken {
     mapping(address => uint256) public balanceOf;
@@ -41,6 +42,7 @@ contract InvoiceTemplateTest is Test {
     Reputation public reputation;
     TemplateRegistry public registry;
     VerificationRegistry public verification;
+    Identity public identity;
     MockToken public token;
     
     address public issuer = address(0x1);
@@ -57,12 +59,14 @@ contract InvoiceTemplateTest is Test {
         token = new MockToken();
         // Deploy registry first
         registry = new TemplateRegistry(address(0));
+        // Deploy identity
+        identity = new Identity(address(this), address(registry));
         // Deploy verification
-        verification = new VerificationRegistry();
+        verification = new VerificationRegistry(address(identity));
         // Deploy reputation
-        reputation = new Reputation(address(registry));
+        reputation = new Reputation(address(registry), address(identity));
         // Deploy invoice template
-        invoice = new InvoiceTemplate(address(reputation), address(registry), address(verification), address(token));
+        invoice = new InvoiceTemplate(address(reputation), address(registry), address(verification), address(token), address(identity));
         
         // Register and authorize invoice template
         registry.registerTemplate(address(invoice), "Invoice Template");
@@ -80,6 +84,7 @@ contract InvoiceTemplateTest is Test {
         vm.prank(issuer);
         uint256 invoiceId = invoice.createInvoice(
             payer,
+            2, // payerIdentityId
             INVOICE_AMOUNT,
             FUTURE_DUE_DATE,
             0,
@@ -99,19 +104,19 @@ contract InvoiceTemplateTest is Test {
     function test_RevertOnZeroPayer() public {
         vm.prank(issuer);
         vm.expectRevert("InvoiceTemplate: payer is zero address");
-        invoice.createInvoice(address(0), INVOICE_AMOUNT, FUTURE_DUE_DATE, 0, TERMS_HASH);
+        invoice.createInvoice(address(0), 2, INVOICE_AMOUNT, FUTURE_DUE_DATE, 0, TERMS_HASH);
     }
     
     function test_RevertOnZeroAmount() public {
         vm.prank(issuer);
         vm.expectRevert("InvoiceTemplate: amount must be positive");
-        invoice.createInvoice(payer, 0, FUTURE_DUE_DATE, 0, TERMS_HASH);
+        invoice.createInvoice(payer, 2, 0, FUTURE_DUE_DATE, 0, TERMS_HASH);
     }
     
     function test_RevertOnPastDueDate() public {
         vm.prank(issuer);
         vm.expectRevert("InvoiceTemplate: dueDate must be in future");
-        invoice.createInvoice(payer, INVOICE_AMOUNT, block.timestamp - 1, 0, TERMS_HASH);
+        invoice.createInvoice(payer, 2, INVOICE_AMOUNT, block.timestamp - 1, 0, TERMS_HASH);
     }
     
     function test_AcceptInvoice() public {
@@ -147,7 +152,7 @@ contract InvoiceTemplateTest is Test {
         uint256 invoiceId = _createAndAcceptInvoice();
         
         vm.prank(financier);
-        invoice.financeInvoice(invoiceId);
+        invoice.financeInvoice(invoiceId, 3);
         
         InvoiceTemplate.Invoice memory inv = invoice.getInvoice(invoiceId);
         assertEq(uint8(inv.state), uint8(ITemplate.InvoiceState.Financed));
@@ -160,7 +165,7 @@ contract InvoiceTemplateTest is Test {
         
         vm.prank(issuer);
         vm.expectRevert("InvoiceTemplate: financier must be third party");
-        invoice.financeInvoice(invoiceId);
+        invoice.financeInvoice(invoiceId, 3);
     }
     
     function test_SettleInvoice() public {
@@ -181,7 +186,7 @@ contract InvoiceTemplateTest is Test {
         
         // Third party finances
         vm.prank(financier);
-        invoice.financeInvoice(invoiceId);
+        invoice.financeInvoice(invoiceId, 3);
         
         // Payer settles to financier
         vm.prank(payer);
@@ -232,7 +237,7 @@ contract InvoiceTemplateTest is Test {
         _createInvoice();
         
         vm.prank(issuer);
-        invoice.createInvoice(payer, INVOICE_AMOUNT, FUTURE_DUE_DATE, 0, TERMS_HASH);
+        invoice.createInvoice(payer, 2, INVOICE_AMOUNT, FUTURE_DUE_DATE, 0, TERMS_HASH);
         
         uint256[] memory invoices = invoice.getInvoicesByPayer(payer);
         assertEq(invoices.length, 2);
@@ -255,6 +260,7 @@ contract InvoiceTemplateTest is Test {
         vm.prank(issuer);
         return invoice.createInvoice(
             payer,
+            2, // payerIdentityId
             INVOICE_AMOUNT,
             FUTURE_DUE_DATE,
             0,

@@ -14,21 +14,21 @@ interface IVerification {
     }
     
     /// @notice Set an attestation for an organization
-    /// @param org Address of the organization
+    /// @param identityId The identity ID of the organization
     /// @param attestation The attestation data
-    function setAttestation(address org, Attestation calldata attestation) external;
+    function setAttestation(uint256 identityId, Attestation calldata attestation) external;
     
     /// @notice Revoke an attestation
-    /// @param org Address of the organization
-    function revokeAttestation(address org) external;
+    /// @param identityId The identity ID of the organization
+    function revokeAttestation(uint256 identityId) external;
     
     /// @notice Check if an organization is verified
-    /// @param org Address of the organization
+    /// @param identityId The identity ID of the organization
     /// @return isVerified True if the organization has a valid attestation
-    function isVerified(address org) external view returns (bool isVerified);
+    function isVerified(uint256 identityId) external view returns (bool isVerified);
     
     /// @notice Get attestation for an organization
-    /// @param org Address of the organization
+    /// @param identityId The identity ID of the organization
     /// @return attestation The attestation data
-    function getAttestation(address org) external view returns (Attestation memory attestation);
+    function getAttestation(uint256 identityId) external view returns (Attestation memory attestation);
 }

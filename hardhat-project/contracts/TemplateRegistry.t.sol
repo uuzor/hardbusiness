@@ -4,10 +4,12 @@ pragma solidity ^0.8.28;
 import "forge-std/Test.sol";
 import "../contracts/TemplateRegistry.sol";
 import "../contracts/Reputation.sol";
+import "../contracts/Identity.sol";
 
 contract TemplateRegistryTest is Test {
     TemplateRegistry public registry;
     Reputation public reputation;
+    Identity public identity;
     
     address public owner = address(0x1);
     address public template1 = address(0x2);
@@ -17,8 +19,10 @@ contract TemplateRegistryTest is Test {
     function setUp() public {
         // Deploy registry with placeholder reputation
         registry = new TemplateRegistry(address(0));
+        // Deploy identity
+        identity = new Identity(address(this), address(registry));
         // Deploy real reputation
-        reputation = new Reputation(address(registry));
+        reputation = new Reputation(address(registry), address(identity));
     }
     
     function test_RegisterTemplate() public {

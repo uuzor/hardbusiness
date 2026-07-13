@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {ITemplate} from "./interfaces/ITemplate.sol";
 import {IReputation} from "./interfaces/IReputation.sol";
+import {IIdentity} from "./interfaces/IIdentity.sol";
 import {BaseTemplate} from "./base/BaseTemplate.sol";
 import {TemplateRegistry} from "./TemplateRegistry.sol";
 
@@ -99,11 +100,13 @@ contract AgreementTemplate is ITemplate, BaseTemplate {
     /// @param reputation Address of the Reputation contract
     /// @param registry Address of the TemplateRegistry contract
     /// @param verification Address of the VerificationRegistry contract
+    /// @param identity Address of the Identity contract
     constructor(
         address reputation, 
         address registry, 
-        address verification
-    ) BaseTemplate(reputation, registry, verification) {}
+        address verification,
+        address identity
+    ) BaseTemplate(reputation, registry, verification, identity) {}
 
     /// @notice Create a new agreement
     /// @param agreementType Type of agreement
@@ -171,6 +174,12 @@ contract AgreementTemplate is ITemplate, BaseTemplate {
             "AgreementTemplate: agreement not open for signing");
         require(!_isPartySigned(agreementId, msg.sender), 
             "AgreementTemplate: already signed");
+
+        // Verify caller actually owns the claimed identity
+        require(
+            IIdentity(IDENTITY).getIdentityByOwner(msg.sender).id == identityId,
+            "AgreementTemplate: identity not owned by caller"
+        );
 
         Party[] storage parties = _agreementParties[agreementId];
         bool validParty = false;
@@ -461,7 +470,7 @@ contract AgreementTemplate is ITemplate, BaseTemplate {
         uint256 volume = _agreements[agreementId].value;
 
         for (uint256 i = 0; i < parties.length; i++) {
-            IReputation(REPUTATION).recordSuccessfulSettlement(parties[i].partyAddress, volume);
+            IReputation(REPUTATION).recordSuccessfulSettlement(parties[i].identityId, volume);
         }
     }
 
@@ -471,14 +480,14 @@ contract AgreementTemplate is ITemplate, BaseTemplate {
             Party[] storage parties = _agreementParties[agreementId];
             for (uint256 i = 0; i < parties.length; i++) {
                 if (parties[i].role == PartyRole.Supplier) {
-                    IReputation(REPUTATION).recordDispute(parties[i].partyAddress);
+                    IReputation(REPUTATION).recordDispute(parties[i].identityId);
                 }
             }
         } else if (resolution == DisputeResolution.SellerWins) {
             Party[] storage parties = _agreementParties[agreementId];
             for (uint256 i = 0; i < parties.length; i++) {
                 if (parties[i].role == PartyRole.Buyer) {
-                    IReputation(REPUTATION).recordDispute(parties[i].partyAddress);
+                    IReputation(REPUTATION).recordDispute(parties[i].identityId);
                 }
             }
         }

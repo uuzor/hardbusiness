@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import {ITemplate} from "./interfaces/ITemplate.sol";
 import {IReputation} from "./interfaces/IReputation.sol";
+import {IIdentity} from "./interfaces/IIdentity.sol";
 import {BaseTemplate} from "./base/BaseTemplate.sol";
 import {TemplateRegistry} from "./TemplateRegistry.sol";
 
@@ -14,7 +15,9 @@ contract SubscriptionTemplate is ITemplate, BaseTemplate {
     struct Subscription {
         uint256 subscriptionId;
         address subscriber;
+        uint256 subscriberIdentityId;
         address recipient;
+        uint256 recipientIdentityId;
         uint256 amountPerCycle;
         uint256 cycleDuration; // in seconds
         uint256 totalCycles;
@@ -62,18 +65,21 @@ contract SubscriptionTemplate is ITemplate, BaseTemplate {
     /// @param registry Address of the TemplateRegistry contract
     /// @param verification Address of the VerificationRegistry contract
     /// @param token Address of the payment token
+    /// @param identity Address of the Identity contract
     constructor(
         address reputation,
         address registry,
         address verification,
-        address token
-    ) BaseTemplate(reputation, registry, verification) {
+        address token,
+        address identity
+    ) BaseTemplate(reputation, registry, verification, identity) {
         require(token != address(0), "SubscriptionTemplate: token is zero address");
         TOKEN = token;
     }
 
     /// @notice Create a new subscription
     /// @param recipient Address that receives payments
+    /// @param recipientIdentityId Identity ID of the recipient
     /// @param amountPerCycle Amount released each cycle
     /// @param cycleDuration Duration of each cycle in seconds
     /// @param totalCycles Total number of cycles
@@ -81,6 +87,7 @@ contract SubscriptionTemplate is ITemplate, BaseTemplate {
     /// @return subscriptionId The new subscription ID
     function createSubscription(
         address recipient,
+        uint256 recipientIdentityId,
         uint256 amountPerCycle,
         uint256 cycleDuration,
         uint256 totalCycles,
@@ -101,7 +108,9 @@ contract SubscriptionTemplate is ITemplate, BaseTemplate {
         _subscriptions[subscriptionId] = Subscription({
             subscriptionId: subscriptionId,
             subscriber: msg.sender,
+            subscriberIdentityId: IIdentity(IDENTITY).getIdentityByOwner(msg.sender).id,
             recipient: recipient,
+            recipientIdentityId: recipientIdentityId,
             amountPerCycle: amountPerCycle,
             cycleDuration: cycleDuration,
             totalCycles: totalCycles,
@@ -151,7 +160,7 @@ contract SubscriptionTemplate is ITemplate, BaseTemplate {
             sub.updatedAt = block.timestamp;
 
             IReputation(REPUTATION).recordSuccessfulSettlement(
-                sub.subscriber,
+                sub.subscriberIdentityId,
                 sub.amountPerCycle * sub.totalCycles
             );
 
